@@ -2,16 +2,17 @@
 title = "Verifiable Proof of Environment Attestation Profile"
 abbrev = "V-PEA"
 category = "std"
-docName = "draft-lkspa-rats-verifiable-geo-fence-03"
+docName = "draft-lkspa-rats-verifiable-geo-fence-04"
 ipr = "trust200902"
+consensus = true
 area = "Security"
 workgroup = "RATS"
 keyword = ["environment attestation", "geofencing", "residency", "attestation", "TPM", "GNSS", "RATS", "workload identity"]
-date = 2026-06-13
+date = 2026-10-30
 
 [seriesInfo]
 name = "Internet-Draft"
-value = "draft-lkspa-rats-verifiable-geo-fence-03"
+value = "draft-lkspa-rats-verifiable-geo-fence-04"
 stream = "IETF"
 status = "standard"
 
@@ -78,7 +79,7 @@ organization = "Fraunhofer SIT"
 
 Operators of regulated, sovereign, and high-assurance deployments require hardware-rooted, machine-verifiable proof that a workload executes in its approved environment. Current remote attestation mechanisms address two relevant properties in isolation: platform integrity — that the hardware and software stack are in an approved, untampered state — and physical residency — that the hardware resides within an approved geographic boundary. Neither property alone is sufficient: integrity without residency permits a valid platform to operate outside approved boundaries; residency without integrity permits a compromised platform to claim valid placement.
 
-This document defines the **Verifiable Proof of Environment Attestation Profile (V-PEA)**, a profile of the RATS Architecture {{!RFC9334}} that fuses both properties into a single TPM-sealed Evidence structure (`lah-bundle`). V-PEA defines two Evidence dimensions: **WHAT** — hardware provenance (TPM Attestation Key registered and manufacturer-endorsed), platform integrity (firmware and OS state matching reference values), and workload agent software integrity (binary digest matching an approved value); and **WHERE** — physical residency within an approved geographic boundary. A TPM quote seal binds WHAT and WHERE into a single unforgeable statement: neither dimension can be forged or transplanted without invalidating the other.
+This document defines the **Verifiable Proof of Environment Attestation Profile (V-PEA)**, a profile of the RATS Architecture (RFC 9334) in which a platform binds location Claims to its own integrity Evidence in a single TPM-sealed Evidence structure (`lah-bundle`). V-PEA does not generate location Claims: they are produced by location sources, such as GNSS receivers, mobile network operators, or timing-based anchors, and V-PEA binds them to the particular platform that will receive a credential or key. V-PEA defines two Evidence dimensions: **WHAT** — hardware provenance (TPM Attestation Key registered and manufacturer-endorsed), platform integrity (firmware and OS state matching reference values), and workload agent software integrity (binary digest matching an approved value); and **WHERE** — physical residency within an approved geographic boundary, as reported by one or more location sources. A TPM quote seal binds WHAT and WHERE into a single unforgeable statement: neither dimension can be forged or transplanted without invalidating the other.
 
 For the WHERE dimension, V-PEA supports Transparent Zero-Knowledge Proofs (ZKPs), enabling an Attester to prove geographic compliance without disclosing precise coordinates. A positive V-PEA Attestation Result enables a Relying Party to issue hardware-rooted credentials or authorize operations — combining verified execution environment (WHAT) with verified physical placement (WHERE) — before releasing sensitive assets or granting access. Integration with workload identity systems is described in the WIMSE Integration appendix.
 
@@ -91,31 +92,39 @@ Operators of sovereign and high-assurance workloads need cryptographic assurance
 - **WHAT — incomplete execution environment verification:** Platform attestation typically confirms hardware presence (e.g., "a valid TPM is present") without verifying the workload agent binary itself or binding platform state (firmware, OS boot chain) explicitly to the issued credential. A compromised or substituted agent binary may still pass basic node attestation.
 - **WHERE — unverifiable physical residency:** Geographic placement is recorded as an administrative label or inferred from network signals (IP geolocation) that are trivially spoofed via VPNs or proxies. There is no mechanism to prove "inside the approved zone" with a hardware root of trust, without disclosing precise coordinates, or without trusting an intermediary.
 
-This document defines the Verifiable Proof of Environment Attestation Profile (V-PEA), a profile of the RATS Architecture {{!RFC9334}} that provides hardware-rooted Evidence for both dimensions. V-PEA enables a Verifier to appraise Evidence that:
+This document defines the Verifiable Proof of Environment Attestation Profile (V-PEA), a profile of the RATS Architecture [@!RFC9334] that provides hardware-rooted Evidence for both dimensions. V-PEA enables a Verifier to appraise Evidence that:
 
 1. **WHAT:** the Workload Identity Agent (Target Environment) is running on an approved, manufacturer-endorsed TPM whose platform state (PCRs) and agent binary digest match Reference Values — establishing hardware provenance, platform integrity, and software integrity; and
-2. **WHERE:** that platform is physically resident within an approved geographic boundary, optionally without revealing precise coordinates (privacy-preserving residency via ZKP).
+2. **WHERE:** that platform is physically resident within an approved geographic boundary, as reported by one or more location sources whose Claims are bound to the platform, optionally without revealing precise coordinates (privacy-preserving residency via ZKP).
 
 WHAT and WHERE together provide the cryptographic basis for a Relying Party to issue credentials or authorize operations. For integration with specific workload identity systems, see the WIMSE Integration appendix.
 
-## Scope and Layered Attestation
+## Scope and Layered Attestation {#scope}
 
-V-PEA profiles a two-layer Attester, following the layered attestation model defined in {{!RFC9334}}, Section 3.2. Using the terminology of RFC 9334 Figure 3:
+V-PEA does not define how location is determined. Location Claims are produced by location sources, for example GNSS receivers, Mobile Network Operators (MNOs), timing-based anchors, or cloud provider region statements. V-PEA profiles how a platform binds those Claims to its own integrity Evidence, and how a Verifier appraises the result. Location sources fall into two groups:
+
+- A location source that is a device attached to the platform and can produce its own Evidence (for example, a GNSS module or cellular modem with its own root of trust) is an Attester in its own right. The platform is then the lead Attester of a composite Attester ([@!RFC9334], Section 3.3), and the device's Evidence is collected in the same way as Evidence from any other attached component, such as a smart NIC. V-PEA defines no location-specific collection mechanism for such devices.
+- Any other location source, such as an attached sensor without its own attestation capability or an external input such as an MNO location statement, is a Claim source (see (#key-terms)) whose output the Evidence assembler collects as Claims.
+
+In both cases, the platform's TPM quote binds what is collected to platform integrity Claims and a fresh nonce. This binding is what V-PEA adds: it ties a location Claim to the particular platform, and the measured software on it, that will receive a credential or key, so that the Claim cannot be reused by another platform or replayed later.
+
+Within the platform, V-PEA profiles a two-layer Attester, following the layered attestation model defined in [@!RFC9334], Section 3.2. Using the terminology of RFC 9334 Figure 3:
 
 | Layer | RFC 9334 Role | V-PEA Entity | Responsibility |
 | :--- | :--- | :--- | :--- |
-| **Layer A** (immutable root) | Attesting Environment | TPM + Location Sensor (Claim source) | Establishes WHAT (hardware provenance): manufacturer-endorsed TPM identity (EK cert). Seals all Claims — platform state (PCRs), agent binary digest, and geolocation — into a single TPM quote, fusing WHAT and WHERE. MNO location statements (`mno-location`), when present, are integrated as a signed Claim source for WHERE. |
-| **Layer B** (measured agent) | Target Environment + Evidence assembler | Workload Identity Agent | Subject of WHAT verification: its binary digest (`target-environment-image-digest`) is measured by the TPM. Collects Claims from the TPM and location sensor(s), constructs the `lah-bundle`, and conveys Evidence to the Verifier. |
+| **Layer A** (immutable root) | Attesting Environment | TPM | Establishes WHAT (hardware provenance): manufacturer-endorsed TPM identity (EK cert). Signs a quote that seals platform state (PCRs), the agent binary digest, and the collected location Claims, binding WHAT and WHERE. |
+| **Layer B** (measured agent) | Target Environment + Evidence assembler | Workload Identity Agent | Subject of WHAT verification: its binary digest (`target-environment-image-digest`) is measured by the TPM. Collects Claims from the TPM and the location sources, constructs the `lah-bundle`, and conveys Evidence to the Verifier. |
+| Outside the platform layers | Claim source, or Attester within a composite Attester | Location sources (for example, GNSS receiver, MNO) | Produce location Claims or Evidence; not part of the platform's Attesting Environment. MNO location statements (`mno-location`), when present, are integrated as a signed Claim source for WHERE. |
 
-The binding of individual workloads to the local Workload Identity Agent — and the credential issuance that follows a positive Attestation Result — are out of scope for this profile. Those concerns are addressed by complementary work such as {{I-D.mw-wimse-transitive-attestation}} and the WIMSE Architecture {{I-D.ietf-wimse-architecture}}. See the WIMSE Integration appendix for a mapping.
+The binding of individual workloads to the local Workload Identity Agent — and the credential issuance that follows a positive Attestation Result — are out of scope for this profile. Those concerns are addressed by complementary work such as [@I-D.mw-wimse-transitive-attestation] and the WIMSE Architecture [@I-D.ietf-wimse-arch]. See the WIMSE Integration appendix for a mapping.
 
 ## Relationship to Related Work
 
-{{I-D.richardson-rats-geographic-results}} defines how a Verifier encodes geographic location conclusions — jurisdiction-level results such as country, subdivision, and city — as EAT Attestation Result Claims for consumption by a Relying Party. That draft addresses the **output encoding** side of the attestation pipeline.
+[@I-D.richardson-rats-geographic-results] defines how a Verifier encodes geographic location conclusions — jurisdiction-level results such as country, subdivision, and city — as EAT Attestation Result Claims for consumption by a Relying Party. That draft addresses the **output encoding** side of the attestation pipeline.
 
-V-PEA addresses the complementary **input side**: the Evidence profile the Attester produces, the hardware-binding mechanism (TPM quote) that makes location evidence verifiable, and the verification procedure the Verifier applies to produce an Attestation Result. V-PEA Evidence is what a Verifier appraises to yield the kind of geographic result claims that {{I-D.richardson-rats-geographic-results}} encodes.
+V-PEA addresses the complementary **input side**: the Evidence profile the Attester produces, the hardware-binding mechanism (TPM quote) that makes location evidence verifiable, and the verification procedure the Verifier applies to produce an Attestation Result. V-PEA Evidence is what a Verifier appraises to yield the kind of geographic result claims that [@I-D.richardson-rats-geographic-results] encodes.
 
-The two documents are intended to compose: a Verifier that appraises a V-PEA `lah-bundle` could express its conclusion as an Attestation Result using the geographic Claims defined in {{I-D.richardson-rats-geographic-results}}. V-PEA is self-contained; use of that encoding is OPTIONAL and is one possible way a Verifier may express its conclusions — consumers MAY enforce geofence policy directly from the Attestation Result, use the V-PEA X.509 extension (OID `1.3.6.1.4.1.65284.1.1`) as the trust signal, or adopt any other result encoding their deployment requires.
+The two documents are intended to compose: a Verifier that appraises a V-PEA `lah-bundle` could express its conclusion as an Attestation Result using the geographic Claims defined in [@I-D.richardson-rats-geographic-results]. V-PEA is self-contained; use of that encoding is OPTIONAL and is one possible way a Verifier may express its conclusions — consumers MAY enforce geofence policy directly from the Attestation Result, use the V-PEA X.509 extension (OID `1.3.6.1.4.1.65284.1.1`) as the trust signal, or adopt any other result encoding their deployment requires.
 
 One gap in the combined stack is not addressed by either document: the mapping from a raw location fix or geofence proof to a named legal jurisdiction (for example, from "inside polygon P" to "in jurisdiction X"). This mapping raises its own trust questions — who maintains the polygon-to-jurisdiction database, under what authority, and how that mapping is kept current — and is deferred to future work.
 
@@ -129,11 +138,23 @@ V-PEA is designed so that different geolocation methods (GNSS, MNO/CAMARA, timin
 
 ### Other Potentially Related Work
 
-The "Sovereign Certificates" initiative (sovcert.org) proposes latency-bounded location inference using dedicated network anchors. The initiative appears to be a single-entity effort without broad community review or standardization process participation. Nonetheless, the SovCert proposal is structurally compatible with V-PEA: SovCert "anchors" produce signed location measurements that are functionally equivalent to other geolocation Claim sources (GNSS, MNO/CAMARA, timing-based). A SovCert location statement could be integrated into the V-PEA Evidence structure as an additional signed Claim source, following the same composable model used for MNO location evidence (see `mno-location`). Future revisions of this document will assess formal integration if the initiative matures or publishes through a recognized standards body.
+The "Sovereign Certificates" initiative (sovcert.org) proposes latency-bounded location inference using dedicated network anchors. The initiative appears to be a single-entity effort without broad community review or standardization process participation. Nonetheless, the SovCert proposal is structurally compatible with V-PEA: SovCert "anchors" produce signed location measurements that are functionally equivalent to other geolocation Claim sources (GNSS, MNO/CAMARA, timing-based). A SovCert location statement could be integrated into the V-PEA Evidence structure as an additional signed Claim source, following the same composable model used for MNO location evidence (see (#mno-location)). Future revisions of this document will assess formal integration if the initiative matures or publishes through a recognized standards body.
+
+## Separation of Concerns {#separation-of-concerns}
+
+Location attestation involves three separable concerns:
+
+1. **Expressing and carrying** location Claims and results in standard formats, for example the EAT location Claim ([@RFC9711], Section 4.2.10), geographic Attestation Results [@I-D.richardson-rats-geographic-results], and the RATS Conceptual Message Wrapper (CMW) [@RFC9999].
+2. **Collecting** location Claims: from devices attached to a platform, which follows the composite Attester model ([@!RFC9334], Section 3.3) in the same way as any other component (see, for example, [@I-D.sun-rats-composite-eat]); and from external inputs, such as GNSS signals, MNO location statements, or timing to a known point [@I-D.ramki-ptp-hardware-rooted-attestation], or through Endorsements.
+3. **Processing** location Claims under privacy and regulatory policy, including mapping a location to a legal jurisdiction.
+
+V-PEA addresses the binding of collected location Claims to platform integrity Evidence, within the second concern, together with appraisal guidance for location sources (see (#location-trust-levels)). It does not define a location-specific collection mechanism for attached devices, and it does not define processing policy. The optional zero-knowledge proof (`privacy-technique = "zkp"`) is a privacy-preserving form in which a location Claim is expressed, not a processing policy.
+
+This revision carries location Claims in the `lah-bundle` (see (#v-pea-evidence-structure)). Expressing the same content as EAT Claims carried in a CMW collection ([@RFC9999], Section 8.2), including Evidence from location sources that are themselves Attesters, is planned for a future revision.
 
 # Conventions and Definitions
 
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 {{!RFC2119}} {{!RFC8174}} when, and only when, they appear in all capitals, as shown here.
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 [@!RFC2119] [@!RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 ## Abbreviations
 
@@ -159,7 +180,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 - **V-PEA**: Verifiable Proof of Environment Attestation Profile
 - **ZKP**: Zero-Knowledge Proof
 
-# Key Terms
+# Key Terms {#key-terms}
 
 Data Residency:
 : Requirement that data processing and storage remain within an approved geographic boundary.
@@ -177,13 +198,16 @@ Workload Identity Agent:
 : On-host component (Target Environment) whose binary integrity is measured by the TPM. Once verified, it assembles the V-PEA Evidence structure.
 
 Location Anchor Host (LAH):
-: Host or device that acts as the Attester ({{!RFC9334}}). Contains the TPM (Attesting Environment), the Workload Identity Agent (Target Environment), and one or more geolocation Claim sources (for example, GNSS receiver or MNO-connected modem).
+: Host or device that acts as the Attester ([@!RFC9334]). Contains the TPM (Attesting Environment) and the Workload Identity Agent (Target Environment), and collects location Claims from one or more location sources (for example, a GNSS receiver or an MNO-connected modem).
+
+Location Source:
+: A device or service that produces location Claims, for example a GNSS receiver, an MNO, a timing-based anchor, or a cloud provider region statement. V-PEA does not define how a location source determines location. A location source is either a Claim source or, if it is an attached device that can produce its own Evidence, an Attester within a composite Attester (see (#scope)).
 
 Claim Source (Geolocation):
-: A sensor or service that provides geolocation Claims (for example, coordinates, ZKP proof) to the Evidence assembler. The Claim source is not an Attesting Environment; its output is sealed into the TPM quote alongside platform integrity Claims.
+: A location source whose output the Evidence assembler collects as Claims (for example, coordinates or a ZKP proof), such as a sensor without its own attestation capability or an external service. The Claim source is not an Attesting Environment; its output is sealed into the TPM quote alongside platform integrity Claims.
 
-Composite Geolocation:
-: Location estimate fused from multiple Claim sources and accompanied by a quality indicator.
+Corroborated Location:
+: A Verifier's conclusion about the location of a platform, reached by appraising location Claims from one or more independent location sources, and accompanied by a quality indicator that maps to a location trust level (see (#location-trust-levels)). Earlier revisions called this "Composite Geolocation".
 
 Proof of Residency (PoR):
 : Conclusion that a platform resides within an approved geofence boundary for a specific attestation interval, as determined by a Verifier appraising V-PEA Evidence.
@@ -195,10 +219,10 @@ Transparent Zero-Knowledge Proof:
 : ZKP that does not require a trusted setup; used to prove "inside an approved zone" without revealing precise coordinates.
 
 V-PEA (Verifiable Proof of Environment Attestation Profile):
-: RATS Evidence profile defined in this document. Fuses WHAT (hardware provenance, platform integrity, workload agent software integrity) and WHERE (verified physical residency, optionally via ZKP) into a single TPM-sealed Evidence structure (`lah-bundle`), providing the cryptographic basis for issuing a verified workload identity credential (WHO).
+: RATS Evidence profile defined in this document. Binds WHAT (hardware provenance, platform integrity, workload agent software integrity) and WHERE (physical residency as reported by location sources, optionally via ZKP) into a single TPM-sealed Evidence structure (`lah-bundle`), providing the cryptographic basis for issuing a verified workload identity credential (WHO).
 
 N_fusion:
-: Fresh nonce issued by the Relying Party for each attestation interval. Corresponds to the `nonce` field in the `lah-bundle`. Provides freshness per {{!RFC9334}}, Section 10.
+: Fresh nonce issued by the Relying Party for each attestation interval. Corresponds to the `nonce` field in the `lah-bundle`. Provides freshness per [@!RFC9334], Section 10.
 
 # Use Cases
 
@@ -234,15 +258,15 @@ V-PEA provides audit-ready Evidence to support data residency and sovereignty co
 
 # Verifiable Proof of Environment Attestation Profile (V-PEA)
 
-V-PEA is a profile of the RATS Architecture {{!RFC9334}} that fuses hardware-rooted Evidence of WHAT and WHERE into a single TPM-sealed attestation structure. WHAT — the Workload Identity Agent (Target Environment) is the approved, unmodified binary running on an approved, untampered TPM platform. WHERE — the platform physically resides within an approved geographic boundary. The Attester (Location Anchor Host) produces a `lah-bundle` that a Verifier appraises; a positive Attestation Result authorizes the Relying Party to issue credentials or authorize operations — but only when both WHAT and WHERE pass. For integration with specific workload identity systems, see the WIMSE Integration appendix.
+V-PEA is a profile of the RATS Architecture [@!RFC9334] that binds location Claims (WHERE) to hardware-rooted Evidence of the platform (WHAT) in a single TPM-sealed attestation structure. WHAT — the Workload Identity Agent (Target Environment) is the approved, unmodified binary running on an approved, untampered TPM platform. WHERE — the platform physically resides within an approved geographic boundary. The Attester (Location Anchor Host) produces a `lah-bundle` that a Verifier appraises; a positive Attestation Result authorizes the Relying Party to issue credentials or authorize operations — but only when both WHAT and WHERE pass. For integration with specific workload identity systems, see the WIMSE Integration appendix.
 
 ## RATS Role Mapping
 
-V-PEA instantiates the RATS Architecture {{!RFC9334}} with the following role assignments.
+V-PEA instantiates the RATS Architecture [@!RFC9334] with the following role assignments.
 
-| RATS Role ({{!RFC9334}}) | V-PEA Entity | Function |
+| RATS Role ([@!RFC9334]) | V-PEA Entity | Function |
 |:-------------------------|:-------------|:---------|
-| Attester | Location Anchor Host (LAH) | Contains the Attesting Environment (TPM) and Target Environment (Workload Identity Agent). Produces V-PEA Evidence (the `lah-bundle`), including TPM quotes and geolocation Claims. |
+| Attester | Location Anchor Host (LAH) | Contains the Attesting Environment (TPM) and Target Environment (Workload Identity Agent). Produces V-PEA Evidence (the `lah-bundle`), including TPM quotes and location Claims collected from location sources. |
 | Verifier | Verifier (for example, Keylime Verifier or HPE OneView) | Appraises V-PEA Evidence — validates TPM quotes, checks PCRs against Reference Values, verifies geolocation proofs — and produces an Attestation Result. |
 | Endorser | TPM Manufacturer | Provides Endorsements (EK certificate chain) vouching for the TPM's identity and signing capability. |
 | Reference Value Provider | Platform administrator or supply chain entity | Supplies Reference Values: known-good PCR values, approved agent binary digests (`target-environment-image-digest`), and geofence boundary definitions. |
@@ -250,11 +274,11 @@ V-PEA instantiates the RATS Architecture {{!RFC9334}} with the following role as
 | Verifier Owner | Security administrator | Configures the Appraisal Policy for Evidence: freshness windows, required trust levels, approved PCR sets, and geofence policy. |
 | Relying Party Owner | Policy administrator | Configures the Appraisal Policy for Attestation Results: which Verifiers are trusted, minimum result freshness, and required Claims in the Attestation Result. |
 
-Note: The Mobile Network Operator (MNO), when present, provides a signed location statement (`mno-location`) that the Attester integrates into its Evidence as a signed Claim source. This is attester-collected Evidence — not a RATS Endorsement — because the MNO asserts network-observed location, not the Attester's identity or characteristics. The same model applies to other external signed location sources (such as SovCert anchors or quantum-derived proofs), which MAY similarly be integrated as signed Claim sources within the `lah-bundle`.
+Note: The Mobile Network Operator (MNO), when present, provides a signed location statement (`mno-location`) that the Attester integrates into its Evidence as a signed Claim source. This is attester-collected Evidence — not a RATS Endorsement — because the MNO asserts network-observed location, not the Attester's identity or characteristics. The same model applies to other external signed location sources (such as SovCert anchors or quantum-derived proofs), which MAY similarly be integrated as signed Claim sources within the `lah-bundle`. Location information can also reach a Verifier as an Endorsement, for example a signed installation record or a provider region statement (see [@I-D.richardson-rats-geographic-results], Appendix A); a Verifier MAY consider such Endorsements alongside V-PEA Evidence when it appraises location.
 
 ## Evidence Flow
 
-The V-PEA Evidence flow follows the RATS background-check model ({{!RFC9334}}, Section 5.2): the Attester conveys Evidence to the Verifier (possibly via a Relying Party), the Verifier appraises it using Reference Values and Endorsements, and conveys the Attestation Result to the Relying Party.
+The V-PEA Evidence flow follows the RATS background-check model ([@!RFC9334], Section 5.2): the Attester conveys Evidence to the Verifier (possibly via a Relying Party), the Verifier appraises it using Reference Values and Endorsements, and conveys the Attestation Result to the Relying Party.
 
 ~~~
                                     Reference Value
@@ -267,7 +291,7 @@ Endorser                             Provider
 Attester (LAH)                      Verifier
   [TPM: Attesting Env]              Appraises Evidence
   [Agent: Target Env]  -- lah-bundle -->  against Reference Values
-  [Sensor(s): Claim sources]               and Endorsements
+  [Location sources]                       and Endorsements
   [MNO (opt): signed Claim source]
                                         |
                           Attestation Result
@@ -280,7 +304,7 @@ Attester (LAH)                      Verifier
 
 The Attestation Result produced by the Verifier is the output of V-PEA's RATS pipeline. What the Relying Party does with the Attestation Result — issue a credential, release a key, authorize an operation — is a Relying Party policy decision outside the scope of this profile. See the WIMSE Integration appendix for one such consumption pattern.
 
-## V-PEA Evidence Structure
+## V-PEA Evidence Structure {#v-pea-evidence-structure}
 
 The `lah-bundle` is the RATS Evidence structure defined by this profile. It is a hardware-sealed object produced by the Attester (LAH) and conveyed to the Verifier for appraisal. It encodes both Evidence dimensions: WHAT (hardware provenance via `tpm-ak` and manufacturer endorsement; platform integrity via PCRs in the TPM quote; software integrity via `target-environment-image-digest`) and WHERE (geofence residency via `geolocation-proof-hash` and `geolocation-payload`, optionally as a privacy-preserving ZKP). All fields are fused by the `tpm-quote-seal` into a single TPM-signed statement — neither dimension can be selectively forged or transplanted without invalidating the seal.
 
@@ -304,7 +328,7 @@ When present, the `lah-bundle` fields are serialized using JSON Canonicalization
 | `geolocation-proof-hash` | string (Base64URL) | Yes | SHA-256 commitment over `geolocation-payload`. Required in both privacy modes. When `privacy-technique=zkp`: `SHA-256(zkp-proof-bytes)`. When `privacy-technique=none`: `SHA-256(JCS({lat, lon, accuracy}))`. |
 | `privacy-technique` | string enum | Yes | `"none"` = raw lat/lon/accuracy in payload. `"zkp"` = zero-knowledge proof URI in payload. Controls location privacy only; device identity privacy is always protected via `geolocation-id-hash`. |
 | `geolocation-payload` | object | Yes | Inner location data. Structure depends on `privacy-technique` (see Payload Variants below). Committed to by `geolocation-proof-hash` and optionally signed by `mno-location.mno-sig`. |
-| `nonce` | string (Base64URL) | Yes | Freshness nonce (N_fusion) issued by the Relying Party for each attestation interval, per {{!RFC9334}}, Section 10.2. Implementations may use chained nonce constructions for additional audit guarantees (see Nonce Chain and Merkle Audit Log appendix). |
+| `nonce` | string (Base64URL) | Yes | Freshness nonce (N_fusion) issued by the Relying Party for each attestation interval, per [@!RFC9334], Section 10.2. Implementations may use chained nonce constructions for additional audit guarantees (see Nonce Chain and Merkle Audit Log appendix). |
 | `timestamp` | integer (int64) | Yes | Unix epoch seconds. Set by the Attester (LAH) at bundle construction time. |
 | `tpm-quote-seal` | string (Base64URL) | Yes | `TPM2_Quote` produced by the AK in `tpm-ak`. Qualifying data = `SHA-256(JCS({tpm-ak, geolocation-id-hash, geolocation-proof-hash, privacy-technique, nonce, timestamp, target-environment-image-digest}))`. Fuses WHAT (hardware identity: `tpm-ak`; platform state: PCRs; software integrity: `target-environment-image-digest`) and WHERE (`geolocation-id-hash`, `geolocation-proof-hash`) into a single hardware-sealed statement. Neither dimension can be forged or transplanted without invalidating this seal. |
 | `target-environment-image-digest` | string (hex SHA-256) | Yes | SHA-256 digest of the Target Environment (Workload Identity Agent) binary, measured at attestation time. This digest is computed over the measured binary image bytes or artifact bytes that the TPM records. Compared by the Verifier against Reference Values to detect agent binary compromise. |
@@ -341,9 +365,9 @@ The `mno-location` element carries a signed location statement from a Mobile Net
 
 ## Attestation Result {#attestation-result}
 
-Upon successful appraisal of the `lah-bundle`, the Verifier produces an Attestation Result ({{!RFC9334}}, Section 8.4). This profile does not mandate a specific encoding for the Attestation Result. Implementations MAY express results using:
+Upon successful appraisal of the `lah-bundle`, the Verifier produces an Attestation Result ([@!RFC9334], Section 8.4). This profile does not mandate a specific encoding for the Attestation Result. Implementations MAY express results using:
 
-- EAT Attestation Result Claims, including geographic Claims per {{I-D.richardson-rats-geographic-results}};
+- EAT Attestation Result Claims, including geographic Claims per [@I-D.richardson-rats-geographic-results];
 - an X.509 extension (OID `1.3.6.1.4.1.65284.1.1`) embedded in a credential issued by a Relying Party acting as CA; or
 - any other result encoding that satisfies the Relying Party's Appraisal Policy for Attestation Results.
 
@@ -355,7 +379,7 @@ The Attestation Result MUST convey at minimum:
 | Agent integrity | Whether `target-environment-image-digest` matched a known-good Reference Value. |
 | Residency | Whether the geolocation proof (raw or ZKP) satisfied the configured geofence policy. |
 | Freshness | The attestation interval (nonce and timestamp) for which the result is valid. |
-| Trust level | The location trust level achieved (see Location Trust Levels). |
+| Trust level | The location trust level achieved (see (#location-trust-levels)). |
 
 When the Attestation Result is embedded in an X.509 extension and marked CRITICAL, any downstream consumer that does not understand the extension MUST reject the credential, enforcing fail-closed behavior.
 
@@ -377,7 +401,7 @@ If any step fails, the Verifier MUST reject the Evidence and MUST NOT produce a 
 To prevent mix-and-match and replay attacks, Verifiers MUST enforce the following:
 
 - Attestation Results MUST be fresh and MUST be bound to the appraisal event (for example, by cryptographically binding freshness values used for platform quotes within the Attestation Result).
-- The `nonce` field in the `lah-bundle` MUST be a freshness value issued by the Relying Party for each attestation interval, per the nonce-based freshness model in {{!RFC9334}}, Section 10.2.
+- The `nonce` field in the `lah-bundle` MUST be a freshness value issued by the Relying Party for each attestation interval, per the nonce-based freshness model in [@!RFC9334], Section 10.2.
 - Verifiers MUST reject Evidence where the `timestamp` falls outside the configured freshness window.
 
 Where policy requires it, the Verifier can additionally require that the Target Environment measurement (`target-environment-image-digest`) matches an approved Reference Value, reducing the risk that a modified or unauthorized agent produces accepted Evidence.
@@ -410,6 +434,8 @@ Implementers SHOULD select the privacy technique appropriate to their deployment
 
 It is important to acknowledge that binding location Claims to a TPM quote (hardware provenance) does NOT, by itself, guarantee that the underlying sensor data is correct. A TPM can faithfully seal whatever data the sensor provides — including spoofed data. The TPM proves that the sealed data came from the measured platform; it does not prove that the sensor's input signals were authentic.
 
+Similarly, the TPM binding shows which platform reported a location Claim, not that the location sensor is physically attached to that platform. A location sensor that is an attached device with its own attestation capability can be appraised as an Attester within a composite Attester ([@!RFC9334], Section 3.3), which addresses attachment and the integrity of the sensor's firmware; it still does not make the received signals authentic.
+
 Therefore, the security of V-PEA's geolocation Claims depends on BOTH:
 
 1. **Hardware provenance** (addressed by the TPM quote and `target-environment-image-digest`): ensuring the data was processed by an approved, untampered platform.
@@ -437,9 +463,9 @@ The CAMARA API model — where location is derived from carrier network infrastr
 
 Notwithstanding these mitigations, MNO-derived location is ultimately under the control of the carrier infrastructure. A compromised or coerced MNO can produce false location statements. Verifiers SHOULD treat MNO location statements as corroborating evidence rather than sole proof of residency, and Appraisal Policies SHOULD require independent corroboration (for example, GNSS + MNO) for high-assurance geofence policies.
 
-### Location Trust Levels
+### Location Trust Levels {#location-trust-levels}
 
-The quality indicator defined in Composite Geolocation SHOULD be mapped to a location trust level enforced by the Verifier as a precondition for a positive Attestation Result. The following non-normative tiers illustrate a conformant policy:
+The quality indicator defined in Corroborated Location (see (#key-terms)) SHOULD be mapped to a location trust level enforced by the Verifier as a precondition for a positive Attestation Result. The following non-normative tiers illustrate a conformant policy:
 
 | Trust Level | Evidence Basis |
 |:------------|:---------------|
@@ -447,6 +473,8 @@ The quality indicator defined in Composite Geolocation SHOULD be mapped to a loc
 | Medium | Multi-constellation GNSS with anomaly detection, or network-side MNO corroboration (CAMARA) alone |
 | High | Authenticated GNSS (OSNMA or GAIA), or Medium GNSS + MNO corroboration |
 | Highest | Authenticated GNSS + independent network-side MNO corroboration (CAMARA) + anomaly detection |
+
+A location that is only configured or self-declared (for example, read from a configuration file), with no independent location source, is below Low and MUST NOT by itself yield a positive Attestation Result for a geofence policy.
 
 The security value of multi-source corroboration derives from **channel independence**: GNSS and MNO evidence travel over different physical and logical channels. Requiring consistent evidence from both simultaneously raises the bar for spoofing. Verifiers SHOULD require a minimum trust level commensurate with the sensitivity of the enforced geofence policy, and SHOULD apply conservative policy (downgrade or reject the Attestation Result) when evidence quality degrades.
 
@@ -468,28 +496,9 @@ V-PEA's `privacy-technique = "zkp"` mode uses Plonky2 proofs (a STARK-based proo
 
 # IANA Considerations
 
-IANA is requested to register the following Object Identifier (OID) in the "SMI Numbers" registry under the "SMI Private Enterprise Numbers" (1.3.6.1.4.1) branch, or as appropriate for the V-PEA profile.
+This document has no IANA actions.
 
-- **OID**: `1.3.6.1.4.1.65284.1.1`
-- **Description**: Verifiable Proof of Environment Attestation Profile (V-PEA) Evidence / Attestation Result
-- **Reference**: This document.
-- **PEN**: 65284 (IANA Private Enterprise Number assigned to Ram Krishnan)
-
-# References
-
-## Normative References
-
-- {{!RFC9334}}
-- {{!RFC2119}}
-- {{!RFC8174}}
-- {{I-D.richardson-rats-geographic-results}}
-- {{I-D.mw-wimse-transitive-attestation}}
-- {{I-D.ietf-wimse-architecture}}
-
-## Informative References
-
-- {{!RFC7942}}
-- {{I-D.ramki-ptp-hardware-rooted-attestation}}
+The X.509 extension OID `1.3.6.1.4.1.65284.1.1` referenced in (#attestation-result) and (#wimse-integration) is allocated under Private Enterprise Number 65284 by its holder and requires no IANA action. If the working group adopts this document, an OID under an IETF-controlled arc is expected to be requested instead.
 
 {backmatter}
 
@@ -546,7 +555,7 @@ Verifiers should treat this as a normal re-attestation event:
 To scale location sensing, a deployment may use dedicated anchors:
 
 - **End-user anchors**: A user device (for example, a phone) can serve as an LAH for a nearby client device. The mechanism by which the anchor establishes its own location (and any proximity evidence it may provide) is out of scope for this document.
-- **Data center anchors**: A small set of hosts can act as LAHs for a cluster. Timing-based mechanisms (for example, PTP-derived) may assist in establishing relative location; protocol details are deferred to future profiling work (see {{I-D.ramki-ptp-hardware-rooted-attestation}}).
+- **Data center anchors**: A small set of hosts can act as LAHs for a cluster. Timing-based mechanisms (for example, PTP-derived) may assist in establishing relative location; protocol details are deferred to future profiling work (see [@I-D.ramki-ptp-hardware-rooted-attestation]).
 
 # Scalable Fleet Management
 
@@ -639,18 +648,18 @@ Relying parties and credential issuers can use V-PEA Attestation Results as inpu
 ```json
 {
   "lah-bundle": {
-    "tpm-ak": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG...\n-----END PUBLIC KEY-----",
+    "tpm-ak": "-----BEGIN PUBLIC KEY-----\nMIIB...\n-----END...",
     "geolocation-id-hash": "7f4a2c1b9e3d8f0a6b5c4d2e1f0a9b8c...",
     "geolocation-proof-hash": "c8bc2ed62a7a650d99e0884197cdf345...",
     "privacy-technique": "zkp",
     "geolocation-payload": {
-      "zkp-proof-uri": "https://verifier.example/v1/proof/c8bc2ed6...",
+      "zkp-proof-uri": "https://verifier.example/proof/c8bc2ed6...",
       "zkp-format": "plonky2"
     },
     "nonce": "ZmUyZjdmMzlmZGVlZWQxOTM1YjY0Mjk0...",
     "timestamp": 1740693456,
     "tpm-quote-seal": "ARoAAQALAAUACwEA...",
-    "target-environment-image-digest": "a1b2c3d4e5f6...64-char-hex-sha256"
+    "target-environment-image-digest": "a1b2c3d4e5f6...(SHA-256 hex)"
   },
   "mno-location": {
     "mno-key-cert": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A...",
@@ -668,9 +677,11 @@ The following recipes define how `geolocation-id-hash` is constructed from diffe
 | Mobile (CAMARA) | `SHA-256(tpm-ak-bytes \|\| IMEI-bytes \|\| IMSI-bytes)` |
 | GNSS receiver | `SHA-256(tpm-ak-bytes \|\| sensor-serial-bytes \|\| sensor-class-id-bytes)` |
 
+`geolocation-id-hash` binds a sensor identifier reported by the platform to the TPM Attestation Key. It is not attestation of the sensor itself: it does not show that the sensor is genuine or physically attached to the platform. Where a location sensor can produce its own Evidence, Verifiers SHOULD prefer that Evidence (see (#scope)).
+
 # Implementation Status
 
-[Note to RFC Editor: This section may be removed before publication as per {{!RFC7942}}.]
+[Note to RFC Editor: This section may be removed before publication as per [@RFC7942].]
 
 A reference implementation of the V-PEA profile is publicly available:
 
@@ -678,13 +689,13 @@ A reference implementation of the V-PEA profile is publicly available:
 - **Path**: `hybrid-cloud-poc/`
 - **License**: Apache 2.0
 
-The implementation demonstrates the **in-band host attestation** deployment pattern ({{deployment-patterns-informative}}) using:
+The implementation demonstrates the **in-band host attestation** deployment pattern ((#deployment-patterns-informative)) using:
 
 - **TPM 2.0** hardware root of trust (AK-based quotes, PCR 15 TOCTOU protection)
 - **SPIRE** (Relying Party) with a custom `unifiedidentity` plugin that consumes V-PEA Attestation Results and embeds them as an X.509 extension (OID `1.3.6.1.4.1.65284.1.1`)
 - **Keylime** (Verifier) with IMA measurement of the Target Environment binary (`target-environment-image-digest`)
 - **Plonky2** STARK prover for `privacy-technique = "zkp"` geofence proofs
-- **Geolocation sensor cascade**: Mobile/CAMARA, GNSS/GPS, and config-file fallback with IMEI/IMSI binding for `geolocation-id-hash`
+- **Geolocation sensor cascade**: Mobile/CAMARA, GNSS/GPS, and config-file fallback with IMEI/IMSI binding for `geolocation-id-hash`. The config-file fallback supplies a self-declared location for testing; under (#location-trust-levels) it does not by itself support a positive Attestation Result.
 
 The implementation includes automated end-to-end tests (`./run-demo.sh`) that exercise the full attestation flow from TPM quote construction through ZKP proof generation and Attestation Result consumption.
 
@@ -694,14 +705,14 @@ This appendix describes how a WIMSE deployment consumes V-PEA Attestation Result
 
 ## Relationship to WIMSE Architecture
 
-The WIMSE Architecture {{I-D.ietf-wimse-architecture}} defines a credential issuance and workload identity framework. V-PEA produces Attestation Results that WIMSE credential issuers consume as trust inputs. The following mapping shows how V-PEA RATS roles correspond to WIMSE entities:
+The WIMSE Architecture [@I-D.ietf-wimse-arch] defines a credential issuance and workload identity framework. V-PEA produces Attestation Results that WIMSE credential issuers consume as trust inputs. The following mapping shows how V-PEA RATS roles correspond to WIMSE entities:
 
 | V-PEA RATS Role | WIMSE Entity | Function |
 |:----------------|:-------------|:---------|
 | Attester (LAH) | Platform hosting the SPIRE Agent | Produces V-PEA Evidence about the agent and platform. |
 | Verifier | Platform integrity service (for example, Keylime) | Appraises Evidence and produces Attestation Results. |
 | Relying Party | SPIRE Server (Credential Issuer / CA) | Consumes the Attestation Result; issues or renews X.509-SVIDs only when the result satisfies its Appraisal Policy for Attestation Results. |
-| (out of V-PEA scope) | Workload | Receives its credential (for example, SVID) from the SPIRE Agent via transitive attestation {{I-D.mw-wimse-transitive-attestation}}. |
+| (out of V-PEA scope) | Workload | Receives its credential (for example, SVID) from the SPIRE Agent via transitive attestation [@I-D.mw-wimse-transitive-attestation]. |
 | (out of V-PEA scope) | Downstream service consumer (mTLS peer) | Consumes the issued credential; trusts the CA signature as proxy for verified integrity and residency. |
 
 ## Workload Binding Fields
@@ -724,3 +735,17 @@ When the WIMSE Relying Party acts as a CA (for example, SPIRE Server issuing X.5
 India -- Reserve Bank of India (RBI): Payment System Data Localization (2018): From RBI Circular RBI/2017-18/153 (April 6, 2018): "All system providers shall ensure that the entire data relating to payment systems operated by them are stored in a system only in India. This data should include the full end-to-end transaction details / information collected / carried / processed as part of the message / payment instruction."
 
 South Korea's Data Localization Regulations -- Geospatial Information Management Act (Spatial Data Act): Article 16, Paragraph 1: Prohibits the export of state-led survey data.
+
+# Changes from draft-lkspa-rats-verifiable-geo-fence-03
+
+- Stated that V-PEA does not generate location Claims; it binds location Claims from location sources to platform integrity Evidence (Abstract and (#scope)).
+- Described location sources that are attached devices with their own attestation capability as Attesters within a composite Attester ([@!RFC9334], Section 3.3); V-PEA defines no location-specific collection mechanism for them ((#scope)).
+- Corrected the attester model table: location sources are not part of the platform's Attesting Environment ((#scope)).
+- Added (#separation-of-concerns), which separates expressing and carrying location Claims, collecting them, and processing them under privacy and regulatory policy.
+- Added the Location Source term, and renamed "Composite Geolocation" to "Corroborated Location", a Verifier-side conclusion ((#key-terms)).
+- Noted, in the RATS Role Mapping section, that location information can also reach a Verifier as an Endorsement.
+- Noted, in Security Considerations, that the TPM binding does not show that a location sensor is physically attached to the platform.
+- Stated that a configured or self-declared location alone must not yield a positive Attestation Result ((#location-trust-levels)), and that `geolocation-id-hash` is not attestation of the sensor (V-PEA Examples and Sensor Recipes appendix).
+- Replaced the IANA request with no IANA actions; the X.509 extension OID is allocated under a Private Enterprise Number.
+- Converted citations so that the reference sections are generated, and listed optional and related documents as informative references.
+- Corrected the WIMSE architecture reference to [@I-D.ietf-wimse-arch], and shortened values in the example instance so that all lines fit the 72-character limit.

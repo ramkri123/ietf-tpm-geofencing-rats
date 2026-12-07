@@ -122,11 +122,11 @@ The binding of individual workloads to the local Workload Identity Agent — and
 
 ## Relationship to Related Work
 
-[@I-D.richardson-rats-geographic-results] defines how a Verifier encodes geographic location conclusions — jurisdiction-level results such as country, subdivision, and city — as EAT Attestation Result Claims for consumption by a Relying Party. That draft addresses the **output encoding** side of the attestation pipeline.
+[@I-D.ietf-rats-geographic-results] defines how a Verifier encodes geographic location conclusions — jurisdiction-level results such as country, subdivision, and city — as EAT Attestation Result Claims for consumption by a Relying Party. That draft addresses the **output encoding** side of the attestation pipeline.
 
-V-PEA addresses the complementary **input side**: the Evidence profile the Attester produces, the hardware-binding mechanism (TPM quote) that makes location evidence verifiable, and the verification procedure the Verifier applies to produce an Attestation Result. V-PEA Evidence is what a Verifier appraises to yield the kind of geographic result claims that [@I-D.richardson-rats-geographic-results] encodes.
+V-PEA addresses the complementary **input side**: the Evidence profile the Attester produces, the hardware-binding mechanism (TPM quote) that makes location evidence verifiable, and the verification procedure the Verifier applies to produce an Attestation Result. V-PEA Evidence is what a Verifier appraises to yield the kind of geographic result claims that [@I-D.ietf-rats-geographic-results] encodes.
 
-The two documents are intended to compose: a Verifier that appraises a V-PEA `lah-bundle` could express its conclusion as an Attestation Result using the geographic Claims defined in [@I-D.richardson-rats-geographic-results]. V-PEA is self-contained; use of that encoding is OPTIONAL and is one possible way a Verifier may express its conclusions — consumers MAY enforce geofence policy directly from the Attestation Result, use the V-PEA X.509 extension (OID `1.3.6.1.4.1.65284.1.1`) as the trust signal, or adopt any other result encoding their deployment requires.
+The two documents are intended to compose: a Verifier that appraises a V-PEA `lah-bundle` could express its conclusion as an Attestation Result using the geographic Claims defined in [@I-D.ietf-rats-geographic-results]. V-PEA is self-contained; use of that encoding is OPTIONAL and is one possible way a Verifier may express its conclusions — consumers MAY enforce geofence policy directly from the Attestation Result, use the V-PEA X.509 extension (OID `1.3.6.1.4.1.65284.1.1`) as the trust signal, or adopt any other result encoding their deployment requires.
 
 One gap in the combined stack is not addressed by either document: the mapping from a raw location fix or geofence proof to a named legal jurisdiction (for example, from "inside polygon P" to "in jurisdiction X"). This mapping raises its own trust questions — who maintains the polygon-to-jurisdiction database, under what authority, and how that mapping is kept current — and is deferred to future work.
 
@@ -146,7 +146,7 @@ The "Sovereign Certificates" initiative (sovcert.org) proposes latency-bounded l
 
 Location attestation involves three separable concerns:
 
-1. **Expressing and carrying** location Claims and results in standard formats, for example the EAT location Claim ([@RFC9711], Section 4.2.10), geographic Attestation Results [@I-D.richardson-rats-geographic-results], and the RATS Conceptual Message Wrapper (CMW) [@RFC9999].
+1. **Expressing and carrying** location Claims and results in standard formats, for example the EAT location Claim ([@RFC9711], Section 4.2.10), geographic Attestation Results [@I-D.ietf-rats-geographic-results], and the RATS Conceptual Message Wrapper (CMW) [@RFC9999].
 2. **Collecting** location Claims: from devices attached to a platform, which follows the composite Attester model ([@!RFC9334], Section 3.3) in the same way as any other component (see, for example, [@I-D.sun-rats-composite-eat]); and from external inputs, such as GNSS signals, MNO location statements, or timing to a known point [@I-D.ramki-ptp-hardware-rooted-attestation], or through Endorsements.
 3. **Processing** location Claims under privacy and regulatory policy, including mapping a location to a legal jurisdiction.
 
@@ -277,7 +277,7 @@ V-PEA instantiates the RATS Architecture [@!RFC9334] with the following role ass
 | Verifier Owner | Security administrator | Configures the Appraisal Policy for Evidence: freshness windows, required trust levels, approved PCR sets, and geofence policy. |
 | Relying Party Owner | Policy administrator | Configures the Appraisal Policy for Attestation Results: which Verifiers are trusted, minimum result freshness, and required Claims in the Attestation Result. |
 
-Note: The Mobile Network Operator (MNO), when present, provides a signed location statement (`mno-location`) that the Attester integrates into its Evidence as a signed Claim source. This is attester-collected Evidence — not a RATS Endorsement — because the MNO asserts network-observed location, not the Attester's identity or characteristics. The same model applies to other external signed location sources (such as SovCert anchors or quantum-derived proofs), which MAY similarly be integrated as signed Claim sources within the `lah-bundle`. Location information can also reach a Verifier as an Endorsement, for example a signed installation record or a provider region statement (see [@I-D.richardson-rats-geographic-results], Appendix A); a Verifier MAY consider such Endorsements alongside V-PEA Evidence when it appraises location.
+Note: The Mobile Network Operator (MNO), when present, provides a signed location statement (`mno-location`) that the Attester integrates into its Evidence as a signed Claim source. This is attester-collected Evidence — not a RATS Endorsement — because the MNO asserts network-observed location, not the Attester's identity or characteristics. The same model applies to other external signed location sources (such as SovCert anchors or quantum-derived proofs), which MAY similarly be integrated as signed Claim sources within the `lah-bundle`. Location information can also reach a Verifier as an Endorsement, for example a signed installation record or a provider region statement (see [@I-D.ietf-rats-geographic-results], Appendices A and B); a Verifier MAY consider such Endorsements alongside V-PEA Evidence when it appraises location.
 
 ## Evidence Flow
 
@@ -370,7 +370,7 @@ The `mno-location` element carries a signed location statement from a Mobile Net
 
 Upon successful appraisal of the `lah-bundle`, the Verifier produces an Attestation Result ([@!RFC9334], Section 8.4). This profile does not mandate a specific encoding for the Attestation Result. Implementations MAY express results using:
 
-- EAT Attestation Result Claims, including geographic Claims per [@I-D.richardson-rats-geographic-results];
+- EAT Attestation Result Claims, including geographic Claims per [@I-D.ietf-rats-geographic-results];
 - an X.509 extension (OID `1.3.6.1.4.1.65284.1.1`) embedded in a credential issued by a Relying Party acting as CA; or
 - any other result encoding that satisfies the Relying Party's Appraisal Policy for Attestation Results.
 
@@ -506,7 +506,7 @@ V-PEA's `privacy-technique = "zkp"` mode uses Plonky2 proofs (a STARK-based proo
 
 This document has no IANA actions.
 
-The X.509 extension OID `1.3.6.1.4.1.65284.1.1` referenced in (#attestation-result) and (#wimse-integration) is allocated under Private Enterprise Number 65284 by its holder and requires no IANA action. If the working group adopts this document, an OID under an IETF-controlled arc is expected to be requested instead.
+The X.509 extension OID `1.3.6.1.4.1.65284.1.1` referenced in (#attestation-result) and (#wimse-integration) is allocated under Private Enterprise Number 65284 by its holder and requires no IANA action. As the working group has adopted this document, a later revision is expected to request an OID under an IETF-controlled arc instead.
 
 {backmatter}
 
@@ -680,10 +680,8 @@ Relying parties and credential issuers can use V-PEA Attestation Results as inpu
 
 The following recipes define how `geolocation-id-hash` is constructed from different sensor types. The Verifier sees only the opaque hash — never the raw identifiers.
 
-| Sensor Type | geolocation-id-hash Input |
-|:------------|:--------------------------|
-| Mobile (CAMARA) | `SHA-256(tpm-ak-bytes \|\| IMEI-bytes \|\| IMSI-bytes)` |
-| GNSS receiver | `SHA-256(tpm-ak-bytes \|\| sensor-serial-bytes \|\| sensor-class-id-bytes)` |
+- Mobile (CAMARA): `SHA-256(tpm-ak-bytes || IMEI-bytes || IMSI-bytes)`
+- GNSS receiver: `SHA-256(tpm-ak-bytes || sensor-serial-bytes || sensor-class-id-bytes)`
 
 `geolocation-id-hash` binds a sensor identifier reported by the platform to the TPM Attestation Key. It is not attestation of the sensor itself: it does not show that the sensor is genuine or physically attached to the platform. Where a location sensor can produce its own Evidence, Verifiers SHOULD prefer that Evidence (see (#scope)).
 

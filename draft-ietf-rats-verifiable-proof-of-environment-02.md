@@ -768,6 +768,17 @@ The following recipes define how `geolocation-id-hash` is constructed from diffe
 
 `geolocation-id-hash` binds a sensor identifier reported by the platform to the TPM Attestation Key. It is not attestation of the sensor itself: it does not show that the sensor is genuine or physically attached to the platform. Where a location sensor can produce its own Evidence, Verifiers SHOULD prefer that Evidence (see (#scope)). For an MNO statement, the Verifier establishes the association between the device that the MNO located and the platform from a source other than the Attester, not from `geolocation-id-hash` (see (#mno-appraisal)).
 
+## Negative Appraisal Cases
+
+The following cases exercise the checks in (#mno-appraisal) and (#zkp-security). In each case, the `tpm-quote` and every signature verify, and the expected outcome is that the Attestation Result carries no MNO-backed residency or zone membership for the Target Environment.
+
+1. Observation age: the `tpm-quote` and the MNO statement are produced for the current exchange, and only `observed-at` changes, to just outside the maximum age that the policy allows. As a control, the same exchange with `observed-at` just within that age is accepted.
+2. Other device: the challenge, time and location are unchanged, but the MNO statement is a valid statement for a different enrolled device.
+3. Mixed commitments: the MNO made two observations of the same enrolled device, in the same zone and exchange, and committed to each. The bundle carries the statement for one and an otherwise valid proof for the other.
+4. Other boundary: the policy and the `zone-id` are unchanged, but the proof was made for a different zone definition, whose digest differs from the one in the policy.
+
+Case 4 complements the check in [@I-D.ietf-rats-geographic-results], Section 4.1, under which a Relying Party matches both the `zone-id` and the `boundary-digest`: here the Verifier rejects the proof before it issues an Attestation Result.
+
 # Implementation Status
 
 [Note to RFC Editor: This section may be removed before publication as per [@RFC7942].]
@@ -788,7 +799,7 @@ The implementation demonstrates the **in-band host attestation** deployment patt
 
 The implementation includes automated end-to-end tests (`./run-demo.sh`) that exercise the full attestation flow from TPM quote construction through ZKP proof generation and Attestation Result consumption.
 
-The implementation uses the field name `tpm-quote-seal` from earlier revisions of this document; this revision renames the field to `tpm-quote`.
+The implementation uses the field name `tpm-quote-seal` from revisions before -01, which renamed it to `tpm-quote`. It also predates the MNO statement (`mno-statement`, `mno-location-hash`) and the qualifying data defined in this revision.
 
 # WIMSE Integration {#wimse-integration}
 
@@ -831,6 +842,20 @@ South Korea's Data Localization Regulations -- Geospatial Information Management
 
 draft-ietf-rats-verifiable-proof-of-environment-00 was draft-lkspa-rats-verifiable-geo-fence-04, renamed when the RATS working group adopted it, with no content changes.
 
+## Changes from draft-ietf-rats-verifiable-proof-of-environment-01
+
+- Defined the statement that the MNO signs (`mno-statement`): a profile identifier, a scoped reference to the located device (its subscription and, where known, its equipment), the observation time, the exchange nonce as a challenge, and the location or a commitment to it. The MNO no longer signs `geolocation-payload` ((#mno-location)).
+- Added `mno-location-hash`, and added it and `geolocation-payload` to the `tpm-quote` qualifying data, so that the quote covers the signed MNO statement and the proof URI and format ((#v-pea-evidence-structure) and (#tpm-quote-verification)).
+- Added (#mno-appraisal): the checks a Verifier makes before it attributes an MNO observation to the Target Environment, including the observation time and an association between the located device and the platform that does not rest on the Attester. A Verifier can also query the MNO directly. MNO corroboration counts toward a location trust level only when it passes these checks. Noted that other signed location sources, such as GNSS receivers that sign their fixes, need the same properties.
+- Distinguished a fresh exchange, an observation within policy, and a new observation ((#freshness)).
+- Described how a Verifier conveys observation times, and how it sets the observation window and zone membership Claims of [@I-D.ietf-rats-geographic-results] ((#attestation-result)).
+- Required the Verifier to check three public inputs of a zero-knowledge proof: the commitment to the observation (for an MNO-backed proof, the MNO's commitment), the zone definition (as its digest or its geometry), and the nonce. Required deployments to state who holds the commitment opening and the circuit specification to define the commitment scheme, and corrected the statement that a proof shows location at proof-generation time ((#zkp-security)).
+- Corrected the `geolocation-proof-hash` description, and aligned the `mno-key-cert` validation requirement with Security Considerations.
+- Added negative appraisal cases (V-PEA Examples and Sensor Recipes appendix).
+- Updated the Geographic Attestation Results reference to the working group draft, and added a reference to CAMARA Location Verification.
+- Updated the IANA note, now that the working group has adopted this document.
+- Listed the sensor input recipes instead of tabulating them, so that the concatenation operator `||` renders correctly.
+
 ## Changes from draft-ietf-rats-verifiable-proof-of-environment-00
 
 - Replaced "sealed" wording: the TPM quote is a signature by the Attestation Key, and nothing is sealed in the TPM 2.0 sense.
@@ -859,4 +884,4 @@ draft-ietf-rats-verifiable-proof-of-environment-00 was draft-lkspa-rats-verifiab
 {numbered="false"}
 # Acknowledgments
 
-The authors thank Mark Novak for his review of this document and for the discussions on roots of trust and on the separation of concerns for location claims that shaped this revision.
+The authors thank Mark Novak for his review of this document and for the discussions on roots of trust and on the separation of concerns for location claims that shaped revision -01. The authors thank Mikhail Sergeev for his review of the observation-time and device binding of location evidence, and of the scope of the MNO signature in the ZKP mode.

@@ -759,6 +759,21 @@ Relying parties and credential issuers can use V-PEA Attestation Results as inpu
 
 In this example, the MNO statement carries the `nonce` as its `challenge` and a commitment to an observation made 36 seconds before the bundle was built. The public inputs of the proof are that commitment, the zone definition (or its digest), and the `nonce`.
 
+## End-to-End Example with Geographic Results {#end-to-end-example}
+
+This example follows one attestation from the location source to the Relying Party, using the values of the example instance above. This document defines the Evidence and its appraisal; [@I-D.ietf-rats-geographic-results] defines the Claims that carry the Verifier's conclusion.
+
+Before the exchange, the operator that assigns the zone identifier `fra-dc-1` writes its zone definition, for example as a GeoJSON Polygon [@RFC7946], and gives the same file to the Verifier and to the Attester. `D` denotes the SHA-256 digest of that file. The Relying Party's Appraisal Policy for Attestation Results accepts `fra-dc-1` with digest `D`, and an enrollment record ties the MNO's reference for the device to the Attestation Key (see (#mno-appraisal)).
+
+1. The Relying Party issues the `nonce` for the attestation interval. The Verifier passes it to the Attester, which passes it to the MNO when it requests a statement. Defined in this document ((#freshness)).
+2. The MNO observes the device at 1740693420, commits to the location, and signs an `mno-statement` carrying that `observed-at`, its `subject-ref`, the `nonce` as `challenge`, and the `location-commitment`. It sends the opening of the commitment to the Attester over a confidential channel. Defined in this document ((#mno-location) and (#zkp-security)).
+3. The Attester proves that the committed location lies inside the zone definition, builds the `lah-bundle` at 1740693456, and obtains a `tpm-quote` over it. Defined in this document ((#v-pea-evidence-structure) and (#zkp-security)).
+4. The Verifier verifies the quote, the MNO statement, the association of the device with the Attestation Key, the age of the observation, and the proof, with the zone definition or `D` as a public input. Defined in this document ((#tpm-quote-verification), (#mno-appraisal) and (#zkp-security)).
+5. The Verifier issues an Attestation Result at 1740693460 that carries `zone-membership` with `fra-dc-1` and `D`, `observed-from` and `observed-until` both set to 1740693420, and `basis` set to evidence. These Claims are defined in [@I-D.ietf-rats-geographic-results], Section 4; (#attestation-result) describes how this document's Evidence populates them.
+6. The Relying Party matches the zone identifier and digest against its policy ([@I-D.ietf-rats-geographic-results], Section 4.1), checks that the observation is recent enough, and makes its decision, for example issuing a credential. The decision is outside the scope of both documents.
+
+Only `observed-at` is an observation time: 1740693456 is when the bundle was built, and 1740693460 is when the result was issued. Had the MNO statement lacked an authenticated observation time, the Verifier would omit both `observed-from` and `observed-until`.
+
 ## Sensor Type Input Recipes
 
 The following recipes define how `geolocation-id-hash` is constructed from different sensor types. The Verifier sees only the opaque hash — never the raw identifiers.
@@ -852,6 +867,7 @@ draft-ietf-rats-verifiable-proof-of-environment-00 was draft-lkspa-rats-verifiab
 - Required the Verifier to check three public inputs of a zero-knowledge proof: the commitment to the observation (for an MNO-backed proof, the MNO's commitment), the zone definition (as its digest or its geometry), and the nonce. Required deployments to state who holds the commitment opening and the circuit specification to define the commitment scheme, and corrected the statement that a proof shows location at proof-generation time ((#zkp-security)).
 - Corrected the `geolocation-proof-hash` description, and aligned the `mno-key-cert` validation requirement with Security Considerations.
 - Added negative appraisal cases (V-PEA Examples and Sensor Recipes appendix).
+- Added an end-to-end example that follows one attestation through this document and [@I-D.ietf-rats-geographic-results], showing which document defines each step ((#end-to-end-example)).
 - Updated the Geographic Attestation Results reference to the working group draft, and added a reference to CAMARA Location Verification.
 - Updated the IANA note, now that the working group has adopted this document.
 - Listed the sensor input recipes instead of tabulating them, so that the concatenation operator `||` renders correctly.

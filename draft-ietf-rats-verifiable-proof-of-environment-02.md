@@ -330,11 +330,12 @@ When present, the `lah-bundle` fields are serialized using JSON Canonicalization
 | `geolocation-id-hash` | string (Base64URL) | Yes | SHA-256 over `tpm-ak-bytes` concatenated with any sensor-specific identifiers (see Sensor Type Input Recipes appendix for per-sensor constructions). Binds the sensor identifier reported by the platform to the TPM identity anchor. Sensor integrity is assumed to be established via an out-of-band channel (for example, hardware inventory or supply chain attestation). |
 | `geolocation-proof-hash` | string (Base64URL) | Yes | SHA-256 commitment over `geolocation-payload`. Required in both privacy modes. When `privacy-technique=zkp`: `SHA-256(zkp-proof-bytes)`. When `privacy-technique=none`: `SHA-256(JCS({lat, lon, accuracy}))`. |
 | `privacy-technique` | string enum | Yes | `"none"` = raw lat/lon/accuracy in payload. `"zkp"` = zero-knowledge proof URI in payload. Controls location privacy only; device identity privacy is always protected via `geolocation-id-hash`. |
-| `geolocation-payload` | object | Yes | Inner location data. Structure depends on `privacy-technique` (see Payload Variants below). Committed to by `geolocation-proof-hash` and optionally signed by `mno-location.mno-sig`. |
+| `geolocation-payload` | object | Yes | Inner location data. Structure depends on `privacy-technique` (see Payload Variants below). Committed to by `geolocation-proof-hash`. |
 | `nonce` | string (Base64URL) | Yes | Freshness nonce (N_fusion) issued by the Relying Party for each attestation interval, per [@!RFC9334], Section 10.2. Implementations may use chained nonce constructions for additional audit guarantees (see Nonce Chain and Merkle Audit Log appendix). |
-| `timestamp` | integer (int64) | Yes | Unix epoch seconds. Set by the Attester (LAH) at bundle construction time. |
-| `tpm-quote` | string (Base64URL) | Yes | `TPM2_Quote` produced by the AK in `tpm-ak`. Qualifying data = `SHA-256(JCS({tpm-ak, geolocation-id-hash, geolocation-proof-hash, privacy-technique, nonce, timestamp, target-environment-image-digest}))`. Binds WHAT (hardware identity: `tpm-ak`; platform state: PCRs; software integrity: `target-environment-image-digest`) and WHERE (`geolocation-id-hash`, `geolocation-proof-hash`) into a single TPM-signed statement. Neither dimension can be forged or transplanted without invalidating the quote signature. |
+| `timestamp` | integer (int64) | Yes | Unix epoch seconds. Set by the Attester (LAH) at bundle construction time. It is not the time at which a location source made its observation (see (#freshness)). |
+| `tpm-quote` | string (Base64URL) | Yes | `TPM2_Quote` produced by the AK in `tpm-ak`. Qualifying data = `SHA-256(JCS({tpm-ak, geolocation-id-hash, geolocation-proof-hash, privacy-technique, nonce, timestamp, target-environment-image-digest, mno-location-hash}))`, where `mno-location-hash` is included only when `mno-location` is present. Binds WHAT (hardware identity: `tpm-ak`; platform state: PCRs; software integrity: `target-environment-image-digest`) and WHERE (`geolocation-id-hash`, `geolocation-proof-hash` and, when present, `mno-location-hash`) into a single TPM-signed statement. Neither dimension can be forged or transplanted without invalidating the quote signature. |
 | `target-environment-image-digest` | string (hex SHA-256) | Yes | SHA-256 digest of the Target Environment (Workload Identity Agent) binary, measured at attestation time. This digest is computed over the measured binary image bytes or artifact bytes that the TPM records. Compared by the Verifier against Reference Values to detect agent binary compromise. |
+| `mno-location-hash` | string (Base64URL) | No | `SHA-256(JCS(mno-location))`: the digest of the signed MNO statement that the Verifier appraises, including `mno-key-cert`, `mno-statement` and `mno-sig`. REQUIRED when `mno-location` is present. Binds that statement into the `tpm-quote`. |
 
 ### geolocation-payload Variants
 
@@ -359,12 +360,25 @@ When present, the `lah-bundle` fields are serialized using JSON Canonicalization
 
 ### MNO Location Evidence (Signed Claim Source) {#mno-location}
 
-The `mno-location` element carries a signed location statement from a Mobile Network Operator (MNO). In RATS terms, this is attester-collected Evidence — a signed Claim source — rather than a RATS Endorsement: the MNO asserts network-observed device location within carrier visibility but does not vouch for the Attester's identity or platform characteristics. This element is OPTIONAL at the top level; when present, its fields are REQUIRED.
+The `mno-location` element carries a signed location statement from a Mobile Network Operator (MNO). In RATS terms, this is attester-collected Evidence — a signed Claim source — rather than a RATS Endorsement: the MNO asserts network-observed device location within carrier visibility but does not vouch for the Attester's identity or platform characteristics. This element is OPTIONAL at the top level; when present, its fields are REQUIRED, and the `lah-bundle` carries `mno-location-hash`, which binds the element into the `tpm-quote`.
 
 | Field | Type | Required | Description |
 |:------|:-----|:--------:|:------------|
-| `mno-key-cert` | string (Base64URL DER) | Yes | MNO signing certificate. Verifiers SHOULD validate this certificate chains to a known MNO root before accepting the location statement. |
-| `mno-sig` | string (Base64URL) | Yes | ECDSA/EdDSA signature over `JCS(geolocation-payload)` only. The MNO attests location within carrier visibility — does not sign host fields (`tpm-ak`, `nonce`, `tpm-quote`). |
+| `mno-key-cert` | string (Base64URL DER) | Yes | MNO signing certificate. Verifiers MUST validate that this certificate chains to a known MNO root before accepting the location statement. |
+| `mno-statement` | object | Yes | The statement that the MNO signs (see the table below). |
+| `mno-sig` | string (Base64URL) | Yes | ECDSA/EdDSA signature by the key in `mno-key-cert` over `JCS(mno-statement)`. The MNO does not sign host fields (`tpm-ak`, `tpm-quote`); the `tpm-quote` covers the signed statement through `mno-location-hash`. |
+
+The `mno-statement` object contains:
+
+| Field | Type | Required | Description |
+|:------|:-----|:--------:|:------------|
+| `profile` | string | Yes | Identifies the encoding of the statement and how a Verifier matches it to the Target Environment. This document defines `"v-pea-mno-1"`: the statement described in this table, appraised as described in (#mno-appraisal). |
+| `subject-ref` | string | Yes | Reference to the device that the MNO located, as the MNO identifies it: its subscription and, where the MNO knows it, its equipment (for example, the IMSI and the IMEI). Covering both means that a SIM moved to other equipment no longer matches the enrollment record (see (#mno-appraisal)). It is scoped to the deployment so that it does not disclose these network identifiers; for example, a keyed digest over them, agreed between the MNO and the Verifier Owner. |
+| `observed-at` | integer (int64) | Yes | Unix epoch seconds at which the MNO obtained the location. When the MNO answers from an earlier location, this is the time of that earlier observation, not the time of signing. |
+| `challenge` | string (Base64URL) | Yes | The `nonce` of the exchange, which the Attester passes to the MNO when it requests the statement. It shows that the MNO produced the statement for this exchange, not when it made its observation (see `observed-at`). |
+| `location` | object | Yes | `lat`, `lon` and `accuracy`, as in the "none" payload. |
+
+In the "none" mode, when `geolocation-payload` reports the MNO's observation, its `lat`, `lon` and `accuracy` MUST equal those in `mno-statement.location`.
 
 ## Attestation Result {#attestation-result}
 
@@ -381,10 +395,12 @@ The Attestation Result MUST convey at minimum:
 | Platform integrity | Whether the TPM quote was valid and PCR values matched Reference Values. |
 | Agent integrity | Whether `target-environment-image-digest` matched a known-good Reference Value. |
 | Residency | Whether the geolocation proof (raw or ZKP) satisfied the configured geofence policy. |
-| Freshness | The attestation interval (nonce and timestamp) for which the result is valid. |
+| Freshness | The attestation interval (nonce and timestamp) for which the result is valid and, when known, the observation times of the location evidence that the result rests on. |
 | Trust level | The location trust level achieved (see (#location-trust-levels)). |
 
 When the Attestation Result is embedded in an X.509 extension and marked CRITICAL, any downstream consumer that does not understand the extension MUST reject the credential, enforcing fail-closed behavior.
+
+When the Verifier expresses its conclusion with the Claims of [@I-D.ietf-rats-geographic-results], it sets `observed-from` and `observed-until` to the earliest and latest observation times of the location evidence that its conclusion rests on, taken from authenticated statements, for example the `observed-at` of an MNO statement. For a single observation, both carry its time. The bundle `timestamp`, the time of the Attestation Result, and any maximum age in a policy or in a request to a location source are not observation times. If any observation that the conclusion rests on has no authenticated observation time, the Verifier omits both fields.
 
 ## TPM Quote Verification Procedure {#tpm-quote-verification}
 
@@ -395,7 +411,7 @@ The Verifier MUST perform the following steps to validate the `tpm-quote`:
 3. Parse `TPMS_ATTEST` structure
 4. Assert `TPMS_ATTEST.magic == TPM_GENERATED_VALUE`
 5. Assert `TPMS_ATTEST.type == TPM_ST_ATTEST_QUOTE`
-6. Compute `expected_qd = SHA-256(JCS({tpm-ak, geolocation-id-hash, geolocation-proof-hash, privacy-technique, nonce, timestamp, target-environment-image-digest}))`
+6. Compute `expected_qd = SHA-256(JCS({tpm-ak, geolocation-id-hash, geolocation-proof-hash, privacy-technique, nonce, timestamp, target-environment-image-digest, mno-location-hash}))`, including `mno-location-hash` only when `mno-location` is present
 7. Assert `TPMS_ATTEST.extraData == expected_qd` (`extraData` carries the qualifying data supplied to `TPM2_Quote`)
 8. Verify signature over `TPMS_ATTEST` bytes using `tpm-ak` public key (RSASSA-PKCS1-v1_5 or ECDSA)
 9. Assert that `TPMS_ATTEST.attested.quote.pcrDigest` matches the digest of PCR values that the Appraisal Policy for Evidence accepts (for example, values that match Reference Values, or values obtained by replaying an event log whose entries the Verifier appraises)
@@ -404,7 +420,27 @@ If any step fails, the Verifier MUST reject the Evidence and MUST NOT produce a 
 
 Step 4 ensures that the structure was generated by the TPM: a restricted Attestation Key can sign other data, but not data that begins with `TPM_GENERATED_VALUE`.
 
-## Freshness and Replay Prevention
+## MNO Location Statement Appraisal {#mno-appraisal}
+
+Before attributing an MNO observation to the Target Environment for a stated time, the Verifier MUST:
+
+1. validate `mno-key-cert` to a known MNO root, and verify `mno-sig` over `JCS(mno-statement)`;
+2. verify that `mno-location-hash` in the `lah-bundle` equals `SHA-256(JCS(mno-location))`, so that the `tpm-quote` covers the statement being appraised;
+3. verify that `observed-at` satisfies its Appraisal Policy for Evidence (see (#freshness));
+4. establish that, at `observed-at`, the device identified by `subject-ref` was associated with the platform that holds the quoted Attestation Key; and
+5. verify that `challenge` equals the `nonce` in the `lah-bundle`.
+
+A signature produced in response to a challenge can cover a cached observation, so a statement that passes step 5 can still fail step 3.
+
+The association in step 4 MUST come from a source that the Verifier trusts other than the Attester, for example an enrollment record, or an Endorsement from an authoritative inventory, that ties the MNO's reference for the device to the Attestation Key for a stated period. `geolocation-id-hash`, a shared nonce, or a hash of the two cannot establish the association by themselves, because the Attester supplies them. When a Location Anchor Host locates another host (see Location Anchor Hosts appendix), the deployment also needs a basis for the link between the two hosts.
+
+If any of these steps fails, or a field that it needs is missing, the Verifier MUST NOT attribute the MNO observation to the Target Environment. An authenticated MNO observation can still be useful for its actual subject and time, for example in an audit record.
+
+A Verifier MAY instead query the MNO directly for an online decision, for example through the CAMARA Location Verification API [@CAMARA-LV]. It then establishes the association in step 4 for the device that the MNO resolves, and checks the reported time of the location (`lastLocationTime` in CAMARA) against its policy. A later reader of the Attestation Result relies on the Verifier for what the MNO reported. A reader that needs to verify the MNO's own statement needs a signed statement, delivered directly or through the Attester.
+
+Other signed location sources, such as a GNSS receiver that signs its own fixes, need the same properties before a Verifier can attribute their observations to the Target Environment: an authenticated observation time, a reference to the source device, the challenge, and an association between that device and the platform that does not rest on the Attester. This document defines a statement only for MNOs. A common statement for all signed location sources, expressed as EAT Claims, is planned for a future revision (see (#separation-of-concerns)).
+
+## Freshness and Replay Prevention {#freshness}
 
 To prevent mix-and-match and replay attacks, Verifiers MUST enforce the following:
 
@@ -412,13 +448,21 @@ To prevent mix-and-match and replay attacks, Verifiers MUST enforce the followin
 - The `nonce` field in the `lah-bundle` MUST be a freshness value issued by the Relying Party for each attestation interval, per the nonce-based freshness model in [@!RFC9334], Section 10.2.
 - Verifiers MUST reject Evidence where the `timestamp` falls outside the configured freshness window.
 
+The `nonce` and `timestamp` show that the `lah-bundle` answers the current challenge and when it was built. They do not show when a location source made its observation. The Appraisal Policy for Evidence states which of the following it requires:
+
+- Fresh exchange: the location statement was produced for this exchange. An MNO statement shows this through its `challenge`.
+- Observation within policy: the observation time (for example, `observed-at` in an MNO statement) is within the maximum age that the policy allows.
+- New observation: the observation time is later than the time at which the challenge was issued.
+
+A statement can be fresh for the exchange while it reports an older observation. Comparing an observation time with the Verifier's clock relies on synchronized clocks ([@!RFC9334], Section 10.1), so the maximum age needs to allow for clock skew.
+
 Where policy requires it, the Verifier can additionally require that the Target Environment measurement (`target-environment-image-digest`) matches an approved Reference Value, reducing the risk that a modified or unauthorized agent produces accepted Evidence.
 
 # Security Considerations
 
 V-PEA provides hardware-rooted assurance of both WHAT (approved, untampered execution environment) and WHERE (approved physical residency), enabling a Relying Party to issue credentials or authorize operations only when both dimensions pass appraisal. The security of issued credentials is only as strong as the weakest of these two dimensions. Implementers must address the following threats:
 
-- **Replay and mix-and-match**: Use nonces and evidence stapling so that old location evidence cannot be combined with a fresh platform quote (or vice versa).
+- **Replay and mix-and-match**: Use nonces and evidence stapling so that old location evidence cannot be combined with a fresh platform quote (or vice versa). A nonce shows that the bundle answers the current challenge, not when a location source made its observation or which device it observed; for MNO statements, Verifiers check those as described in (#mno-appraisal).
 - **Location spoofing**: GNSS and mobile network signals must be treated as adversarial inputs; per-source threats and mitigations are detailed in the subsections below.
 - **Relay and displacement**: When proximity mechanisms are introduced in future profiles, implementers should be aware that they are vulnerable to relay attacks and anchor displacement. Mitigations (such as tight RTT-based acceptance windows and anchor health attestation) are deferred to those future profiles.
 - **Management controller compromise**: OOB paths reduce dependence on the host OS but introduce dependence on the management controller and its network. Protect this component with secure boot, authenticated updates, strong access controls, network segmentation, and audit logging.
@@ -467,7 +511,7 @@ Mobile network location evidence is subject to distinct threats:
 - **SS7/Diameter abuse**: Attackers with access to legacy carrier signaling can issue location queries that yield false or manipulated carrier-side location data.
 - **MNO root key compromise**: The `mno-location` element is only as trustworthy as the MNO signing root. Verifiers MUST validate the `mno-key-cert` certificate chain to a known MNO root and SHOULD treat a root compromise as requiring immediate policy revocation.
 
-The CAMARA API model — where location is derived from carrier network infrastructure rather than device-reported cell identifiers — is more resistant to IMSI catcher attacks and is the RECOMMENDED approach when MNO corroboration is used.
+The CAMARA API model — where location is derived from carrier network infrastructure rather than device-reported cell identifiers — is more resistant to IMSI catcher attacks and is the RECOMMENDED approach when MNO corroboration is used. CAMARA Location Verification [@CAMARA-LV] reports whether the network locates the device within a requested circle, and the time of that location (`lastLocationTime`); it does not define a signed response. An MNO observation supports a residency conclusion only if it passes the checks in (#mno-appraisal): all five steps for a signed statement, or the association and time checks for a direct query.
 
 Notwithstanding these mitigations, MNO-derived location is ultimately under the control of the carrier infrastructure. A compromised or coerced MNO can produce false location statements. Verifiers SHOULD treat MNO location statements as corroborating evidence rather than sole proof of residency, and Appraisal Policies SHOULD require independent corroboration (for example, GNSS + MNO) for high-assurance geofence policies.
 
@@ -481,6 +525,8 @@ The quality indicator defined in Corroborated Location (see (#key-terms)) SHOULD
 | Medium | Multi-constellation GNSS with anomaly detection, or network-side MNO corroboration (CAMARA) alone |
 | High | Authenticated GNSS (OSNMA or GAIA), or Medium GNSS + MNO corroboration |
 | Highest | Authenticated GNSS + independent network-side MNO corroboration (CAMARA) + anomaly detection |
+
+MNO corroboration counts toward a trust level only when the MNO observation passes the checks in (#mno-appraisal): all five steps for a signed statement, or the association and time checks for a direct query.
 
 A location that is only configured or self-declared (for example, read from a configuration file), with no independent location source, is below Low and MUST NOT by itself yield a positive Attestation Result for a geofence policy.
 
@@ -509,6 +555,16 @@ This document has no IANA actions.
 The X.509 extension OID `1.3.6.1.4.1.65284.1.1` referenced in (#attestation-result) and (#wimse-integration) is allocated under Private Enterprise Number 65284 by its holder and requires no IANA action. As the working group has adopted this document, a later revision is expected to request an OID under an IETF-controlled arc instead.
 
 {backmatter}
+
+<reference anchor="CAMARA-LV" target="https://github.com/camaraproject/DeviceLocation/releases/tag/r4.3">
+  <front>
+    <title>Device Location Verification API, version 3.1.0</title>
+    <author>
+      <organization>CAMARA Project</organization>
+    </author>
+    <date year="2026" month="November"/>
+  </front>
+</reference>
 
 # Contributors
 
@@ -683,7 +739,7 @@ The following recipes define how `geolocation-id-hash` is constructed from diffe
 - Mobile (CAMARA): `SHA-256(tpm-ak-bytes || IMEI-bytes || IMSI-bytes)`
 - GNSS receiver: `SHA-256(tpm-ak-bytes || sensor-serial-bytes || sensor-class-id-bytes)`
 
-`geolocation-id-hash` binds a sensor identifier reported by the platform to the TPM Attestation Key. It is not attestation of the sensor itself: it does not show that the sensor is genuine or physically attached to the platform. Where a location sensor can produce its own Evidence, Verifiers SHOULD prefer that Evidence (see (#scope)).
+`geolocation-id-hash` binds a sensor identifier reported by the platform to the TPM Attestation Key. It is not attestation of the sensor itself: it does not show that the sensor is genuine or physically attached to the platform. Where a location sensor can produce its own Evidence, Verifiers SHOULD prefer that Evidence (see (#scope)). For an MNO statement, the Verifier establishes the association between the device that the MNO located and the platform from a source other than the Attester, not from `geolocation-id-hash` (see (#mno-appraisal)).
 
 # Implementation Status
 
